@@ -34,6 +34,9 @@ jobs:
       - name: Add Android platform
         run: npx cap add android
 
+      - name: Generate Versor launcher icons
+        run: npx capacitor-assets generate --android --iconBackgroundColor '#061A33'
+
       - name: Sync Capacitor
         run: npx cap sync android
 
