@@ -68,6 +68,7 @@ canvas{display:block;width:100%;height:100%}
 .fullPageNav button.is-active{border-top:2px solid #f0c66f;color:#f6d28a}
 #menuAdSlot{position:fixed;z-index:6;bottom:0;left:0;right:0;height:50px;padding-bottom:env(safe-area-inset-bottom);background:#09182aef;border-top:1px solid #47627a66;display:flex;align-items:center;justify-content:center;color:#7e9caf;font-size:9px;letter-spacing:1px;pointer-events:none;transition:transform 1.35s cubic-bezier(.22,.72,.2,1),opacity 1.15s ease}
 #menuAdSlot span{border:1px dashed #7faec455;padding:8px 24px}
+#menuAdSlot.admob-active span{opacity:0}
 #menu.launching #menuTop{transform:translateY(-130%);opacity:0;pointer-events:none}
 #menu.launching #menuActions,#menu.launching #menuAdSlot{transform:translateY(115%);opacity:0;pointer-events:none}
 #menu.launching #socialActions{opacity:0;transform:translateY(-8px)}
@@ -1579,6 +1580,23 @@ canvas.crashSceneBlur{filter:blur(5px) brightness(.58);transition:filter .25s ea
   });
 
   window.restoreVersorMenuAfterRate = () => GameEngine.dismissCrashToMenu();
+  window.VersorRewards = {
+    addGems(qty) {
+      const n = Math.max(0, Math.floor(Number(qty) || 0));
+      if (!n) return;
+      Storage.data.gems = (Number(Storage.data.gems) || 0) + n;
+      Storage.save();
+      UI.updateWallet();
+    },
+    addFuel(qty) {
+      const n = Math.max(0, Math.floor(Number(qty) || 0));
+      if (!n) return;
+      State.fuelCount = (Number(State.fuelCount) || 0) + n;
+      Storage.data.fuel = State.fuelCount;
+      Storage.save();
+      UI.updateWallet();
+    }
+  };
 
   // Boot
   UI.updateWallet(); UI.refreshStats();
@@ -1697,7 +1715,25 @@ canvas.crashSceneBlur{filter:blur(5px) brightness(.58);transition:filter .25s ea
     b.onclick = () => { if (b.disabled) return; m.style.display = 'none'; window.restoreVersorMenuAfterRate?.(); };
   }
   $('rateShortcut')?.addEventListener('click', e => { e.stopPropagation(); showRatePrompt(); });
-  $('gemAdShortcut')?.addEventListener('click', e => { e.stopPropagation(); const g = $('gemAdShortcut'); g.title = 'Rewarded ads will be available after Google Play ad integration'; });
+  $('gemAdShortcut')?.addEventListener('click', e => {
+    e.stopPropagation();
+    const g = $('gemAdShortcut');
+    if (window.VersorAdMob && typeof window.VersorAdMob.showRewardedGems === 'function') {
+      window.VersorAdMob.showRewardedGems(res => {
+        if (res && res.rewarded) {
+          g.title = 'Free gems earned!';
+        } else if (res && res.reason === 'not_native') {
+          g.title = 'Rewarded ads are available in the Android app';
+        } else if (res && res.reason === 'dismissed_early') {
+          g.title = 'Watch the full ad to earn gems';
+        } else {
+          g.title = 'Ad unavailable right now, try again shortly';
+        }
+      });
+    } else {
+      g.title = 'Rewarded ads will be available after Google Play ad integration';
+    }
+  });
   $('rateNow')?.addEventListener('click', () => {
     const url = document.querySelector('meta[name="versor-play-url"]')?.content;
     $('ratePrompt').style.display = 'none'; window.restoreVersorMenuAfterRate?.();
@@ -1717,5 +1753,6 @@ canvas.crashSceneBlur{filter:blur(5px) brightness(.58);transition:filter .25s ea
   if (splash) setTimeout(() => { splash.classList.add('is-hidden'); setTimeout(() => splash.remove(), 450); }, 2200);
 })();
 </script>
+<script src="admob.js"></script>
 </body>
 </html>
