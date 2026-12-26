@@ -40,15 +40,15 @@
 
     interstitial: {
       enabled: true,
-      // Show at most once every N completed runs (conservative default: 3)
-      frequencyCapRuns: 3,
+      // Show at most once every N completed runs
+      frequencyCapRuns: 5,
       // Minimum time between interstitial impressions (90 seconds)
       minIntervalMs: 90000
     },
 
     rewards: {
-      // TODO: Confirm final Free Gems reward quantity with Tapwit Labs
-      gemsAmount: 10,
+      // Confirmed with Tapwit Labs: 25 gems per rewarded ad
+      gemsAmount: 25,
       // Reserved for future Free Fuel rewarded ad button
       fuelAmount: 1
     }
