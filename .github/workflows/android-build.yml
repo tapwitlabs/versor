@@ -37,6 +37,16 @@ jobs:
       - name: Generate Versor launcher icons
         run: npx capacitor-assets generate --android --iconBackgroundColor '#061A33'
 
+      - name: Configure AdMob App ID
+        run: |
+          mkdir -p android/app/src/main/res/values
+          cat > android/app/src/main/res/values/admob.xml <<'EOF'
+          <resources>
+              <string name="admob_app_id">ca-app-pub-6712734803013996~4636816096</string>
+          </resources>
+          EOF
+          sed -i '/<application/a\        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="@string/admob_app_id" />' android/app/src/main/AndroidManifest.xml
+
       - name: Sync Capacitor
         run: npx cap sync android
 
