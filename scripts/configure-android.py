@@ -127,9 +127,10 @@ def configure_gradle_properties() -> None:
     content = set_prop("org.gradle.jvmargs", "-Xmx3072m -Dfile.encoding=UTF-8", content)
     content = set_prop("android.useAndroidX", "true", content)
     content = set_prop("android.enableJetifier", "true", content)
-    content = set_prop("android.enableDexingArtifactTransform", "false", content)
+    # Note: android.enableDexingArtifactTransform was removed in AGP 8.3+ (Capacitor 7 uses AGP 8.7.2).
+    content = re.sub(r"^android\.enableDexingArtifactTransform=.*\n?", "", content, flags=re.MULTILINE)
     path.write_text(content, encoding="utf-8")
-    print(f"[ok] Updated {path} (AndroidX, Jetifier, dexing transform, JVM heap)")
+    print(f"[ok] Updated {path} (AndroidX, Jetifier, JVM heap; AGP 8.7 compatible)")
 
 
 def configure_app_build_gradle() -> None:
