@@ -68,6 +68,8 @@ canvas{display:block;width:100%;height:100%}
 .fullPageNav button.is-active{border-top:2px solid #f0c66f;color:#f6d28a}
 #menuAdSlot{position:fixed;z-index:6;bottom:0;left:0;right:0;height:50px;padding-bottom:env(safe-area-inset-bottom);background:#09182aef;border-top:1px solid #47627a66;display:flex;align-items:center;justify-content:center;color:#7e9caf;font-size:9px;letter-spacing:1px;pointer-events:none;transition:transform 1.35s cubic-bezier(.22,.72,.2,1),opacity 1.15s ease}
 #menuAdSlot span{border:1px dashed #7faec455;padding:8px 24px}
+#menuAdSlot.yodo1-active span{opacity:0}
+body.yodo1-banner-visible .fullPage{padding-bottom:calc(var(--yodo1-banner-height,50px) + env(safe-area-inset-bottom))}
 #menu.launching #menuTop{transform:translateY(-130%);opacity:0;pointer-events:none}
 #menu.launching #menuActions,#menu.launching #menuAdSlot{transform:translateY(115%);opacity:0;pointer-events:none}
 #menu.launching #socialActions{opacity:0;transform:translateY(-8px)}
@@ -296,6 +298,7 @@ canvas.crashSceneBlur{filter:blur(5px) brightness(.58);transition:filter .25s ea
   <div class="settingRow">Language <button class="secondary" id="languageBtn">English</button></div>
   <div class="settingRow">How to play <button class="secondary" id="helpBtn">OPEN</button></div>
   <div class="settingRow">Privacy policy <button class="secondary" id="privacyBtn">INFO</button></div>
+  <div class="settingRow" id="privacyChoicesRow" style="display:none">Privacy choices <button class="secondary" id="privacyChoicesBtn">MANAGE</button></div>
   <div class="settingRow">Contact <button class="secondary" id="contactBtn">INFO</button></div>
   <button class="main" id="closeSettings">DONE</button>
 </div></div>
@@ -1234,6 +1237,7 @@ canvas.crashSceneBlur{filter:blur(5px) brightness(.58);transition:filter .25s ea
       window.dispatchEvent(new Event('rr:game-menu'));
       canvas.classList.add('crashSceneBlur');
       State.pendingCrash = this.captureCheckpoint();
+      State.crashId = String(Date.now()) + '-' + Math.random().toString(36).slice(2, 8);
       Storage.data.lastRunSeconds = Math.max(Number(Storage.data.dailyMissions?.run?.elapsed) || 0, State.runStartedAt ? ((performance.now() - State.runStartedAt) / 1000) : 0);
       Storage.data.bestBeforeRun = Number(Storage.data.best) || 0;
       $('controls').style.display = 'none'; $('pauseBtn').style.display = 'none';
@@ -1285,8 +1289,10 @@ canvas.crashSceneBlur{filter:blur(5px) brightness(.58);transition:filter .25s ea
       requestAnimationFrame(animate);
     },
     dismissCrashToMenu() {
+      const hadPendingCrash = Boolean(State.pendingCrash);
       if (State.crashPopupTimer) { clearTimeout(State.crashPopupTimer); State.crashPopupTimer = null; }
-      State.pendingCrash = null; State.crashFx = null; State.paused = false; State.run = false;
+      State.pendingCrash = null; State.crashId = null; State.crashFx = null; State.paused = false; State.run = false;
+      if (hadPendingCrash && window.VersorAds?.maybeShowPendingInterstitial) window.VersorAds.maybeShowPendingInterstitial();
       State.launching = false; State.attract = true; State.launchStarted = 0; State.menuZoom = 1.2; State.mode = 'menu';
       State.obs = []; RoadMotion.reset(); ObstacleGenerator.reset(); SpeedSystem.reset();
       State.queuedTurns = 0; State.score = 0; State.runDistance = 0; State.sessionDistance = 0;
@@ -1481,10 +1487,17 @@ canvas.crashSceneBlur{filter:blur(5px) brightness(.58);transition:filter .25s ea
   /* =========================================================================
      11. INPUT BINDINGS (Strict hit-testing: menu buttons never start game)
      ========================================================================= */
+  const startNewRunAfterCrash = () => {
+    if (window.VersorAds && typeof window.VersorAds.beforeNewRun === 'function') {
+      window.VersorAds.beforeNewRun(() => GameEngine.start());
+    } else {
+      GameEngine.start();
+    }
+  };
   const overEl = $('over');
   // Tapping OUTSIDE the crash card starts a brand-new run directly.
   overEl.addEventListener('click', e => {
-    if (e.target === overEl) { e.stopPropagation(); GameEngine.start(); }
+    if (e.target === overEl) { e.stopPropagation(); $('over').style.display = 'none'; startNewRunAfterCrash(); }
   });
   $('useFuel').onclick = e => {
     e.stopPropagation();
@@ -1494,9 +1507,29 @@ canvas.crashSceneBlur{filter:blur(5px) brightness(.58);transition:filter .25s ea
   };
   $('watchAd').onclick = e => {
     e.stopPropagation();
+    const btn = $('watchAd');
+    const note = btn.querySelector('small');
+    if (btn.disabled) return;
+    if (!State.pendingCrash) return;
     if (typeof window.showRewardedContinueAd === 'function') {
-      window.showRewardedContinueAd(res => { if (res && res.rewarded) GameEngine.continueFromCheckpoint(); });
-    } else { $('watchAd').querySelector('small').textContent = 'Rewarded ads are not connected yet'; }
+      btn.disabled = true;
+      if (note) note.textContent = 'Loading rewarded video...';
+      window.showRewardedContinueAd(res => {
+        btn.disabled = false;
+        if (res && res.rewarded) {
+          if (note) note.textContent = 'One rewarded video';
+          GameEngine.continueFromCheckpoint();
+        } else if (res && res.reason === 'dismissed_early') {
+          if (note) note.textContent = 'Watch full video to continue';
+        } else if (res && res.reason === 'not_native') {
+          if (note) note.textContent = 'Available in the Android app';
+        } else if (res && res.reason === 'continue_already_used') {
+          if (note) note.textContent = 'Continue already used for this crash';
+        } else {
+          if (note) note.textContent = 'Ad unavailable right now';
+        }
+      });
+    } else if (note) { note.textContent = 'Rewarded ads are not connected yet'; }
   };
 
   $('menu').addEventListener('click', e => {
@@ -1504,12 +1537,12 @@ canvas.crashSceneBlur{filter:blur(5px) brightness(.58);transition:filter .25s ea
     // After a crash, taps on the open play area must start a fresh run.
     // The crash overlay intentionally ignores background touches so menu
     // navigation remains interactive; this handler receives those touches.
-    if (State.pendingCrash) { GameEngine.start(); return; }
+    if (State.pendingCrash) { $('over').style.display = 'none'; startNewRunAfterCrash(); return; }
     GameEngine.requestLaunch();
   });
   $('play').onclick = e => {
     e.preventDefault(); e.stopPropagation();
-    if (State.pendingCrash) GameEngine.start();
+    if (State.pendingCrash) { $('over').style.display = 'none'; startNewRunAfterCrash(); }
     else GameEngine.requestLaunch();
   };
 
@@ -1522,9 +1555,10 @@ canvas.crashSceneBlur{filter:blur(5px) brightness(.58);transition:filter .25s ea
     e.stopPropagation();
     $('soundToggle').checked = !!Storage.data.sound;
     $('vibrationToggle').checked = !!Storage.data.vibration;
+    window.VersorAds?.setModalBlockingBanner?.(true);
     UI.showOverlay('settingsPanel');
   };
-  $('closeSettings').onclick = () => UI.hideOverlay('settingsPanel');
+  $('closeSettings').onclick = () => { UI.hideOverlay('settingsPanel'); window.VersorAds?.setModalBlockingBanner?.(false); };
   $('soundToggle').onchange = e => { Storage.data.sound = e.target.checked; Storage.save(); if (Storage.data.sound) AudioFX.tick(); };
   $('vibrationToggle').onchange = e => { Storage.data.vibration = e.target.checked; Storage.save(); };
   $('closeStats').onclick = () => UI.hideOverlay('statsPanel');
@@ -1552,7 +1586,12 @@ canvas.crashSceneBlur{filter:blur(5px) brightness(.58);transition:filter .25s ea
   $('privacyClose').onclick = e => {
     e.preventDefault(); e.stopPropagation();
     UI.hideOverlay('privacyPanel');
+    window.VersorAds?.setModalBlockingBanner?.(false);
   };
+  $('privacyChoicesBtn')?.addEventListener('click', e => {
+    e.preventDefault(); e.stopPropagation();
+    window.VersorAds?.showPrivacySettings?.();
+  });
   $('contactBtn').onclick = e => {
     e.preventDefault(); e.stopPropagation();
     window.location.href = 'mailto:tapwitlabs@gmail.com?subject=Versor%20Support';
@@ -1579,6 +1618,26 @@ canvas.crashSceneBlur{filter:blur(5px) brightness(.58);transition:filter .25s ea
   });
 
   window.restoreVersorMenuAfterRate = () => GameEngine.dismissCrashToMenu();
+  window.VersorRewards = {
+    addGems(qty) {
+      const n = Math.max(0, Math.floor(Number(qty) || 0));
+      if (!n) return;
+      Storage.data.gems = (Number(Storage.data.gems) || 0) + n;
+      Storage.save();
+      UI.updateWallet();
+    },
+    addFuel(qty) {
+      const n = Math.max(0, Math.floor(Number(qty) || 0));
+      if (!n) return;
+      State.fuelCount = (Number(State.fuelCount) || 0) + n;
+      Storage.data.fuel = State.fuelCount;
+      Storage.save();
+      UI.updateWallet();
+    }
+  };
+  window.VersorCrashState = {
+    getCrashId() { return State.pendingCrash ? (State.crashId || null) : null; }
+  };
 
   // Boot
   UI.updateWallet(); UI.refreshStats();
@@ -1628,7 +1687,14 @@ canvas.crashSceneBlur{filter:blur(5px) brightness(.58);transition:filter .25s ea
   }
   document.addEventListener('pointerdown', unlockAudio, { once: true, capture: true });
   document.addEventListener('keydown', unlockAudio, { once: true, capture: true });
-  window.VersorAudio = { playMenuMelody, stopMenuMelody: () => fadeTo(0, 500), unlockAudio };
+  let pausedForAd = false;
+  window.VersorAudio = {
+    playMenuMelody,
+    stopMenuMelody: () => fadeTo(0, 500),
+    unlockAudio,
+    pauseForAd() { if (!track.paused) { pausedForAd = true; track.pause(); } },
+    resumeAfterAd() { if (pausedForAd && enabled) { pausedForAd = false; playMenuMelody(); } else { pausedForAd = false; } }
+  };
 })();
 </script>
 
@@ -1687,20 +1753,46 @@ canvas.crashSceneBlur{filter:blur(5px) brightness(.58);transition:filter .25s ea
   function showAdsNotice() {
     if (localStorage.getItem(FIRST_KEY) === 'done') return;
     const modal = $('firstAdsNotice'), btn = $('adsNoticeClose'); if (!modal || !btn) return;
+    window.VersorAds?.setModalBlockingBanner?.(true);
     modal.style.display = 'flex'; timedButton(btn, 3, 'CLOSE');
-    btn.onclick = () => { if (btn.disabled) return; modal.style.display = 'none'; localStorage.setItem(FIRST_KEY, 'done'); window.VersorAudio?.unlockAudio(); };
+    btn.onclick = () => { if (btn.disabled) return; modal.style.display = 'none'; window.VersorAds?.setModalBlockingBanner?.(false); localStorage.setItem(FIRST_KEY, 'done'); window.VersorAudio?.unlockAudio(); };
   }
   function showRatePrompt() {
     if (rateShownThisSession) return; rateShownThisSession = true;
     const m = $('ratePrompt'), b = $('rateClose'); if (!m || !b) return;
+    window.VersorAds?.setModalBlockingBanner?.(true);
     m.style.display = 'flex'; timedButton(b, 4, 'CLOSE');
-    b.onclick = () => { if (b.disabled) return; m.style.display = 'none'; window.restoreVersorMenuAfterRate?.(); };
+    b.onclick = () => { if (b.disabled) return; m.style.display = 'none'; window.VersorAds?.setModalBlockingBanner?.(false); window.restoreVersorMenuAfterRate?.(); };
   }
   $('rateShortcut')?.addEventListener('click', e => { e.stopPropagation(); showRatePrompt(); });
-  $('gemAdShortcut')?.addEventListener('click', e => { e.stopPropagation(); const g = $('gemAdShortcut'); g.title = 'Rewarded ads will be available after Google Play ad integration'; });
+  $('gemAdShortcut')?.addEventListener('click', e => {
+    e.stopPropagation();
+    const g = $('gemAdShortcut');
+    if (g.disabled) return;
+    if (window.VersorAds && typeof window.VersorAds.showRewardedGems === 'function') {
+      g.disabled = true;
+      g.title = 'Loading rewarded video...';
+      window.VersorAds.showRewardedGems(res => {
+        g.disabled = false;
+        if (res && res.rewarded) {
+          g.title = '+25 gems earned!';
+        } else if (res && res.reason === 'not_native') {
+          g.title = 'Rewarded ads are available in the Android app';
+        } else if (res && res.reason === 'dismissed_early') {
+          g.title = 'Watch the full video to earn 25 gems';
+        } else if (res && res.reason === 'ad_already_open') {
+          g.title = 'An ad is already open';
+        } else {
+          g.title = 'Ad unavailable right now, try again shortly';
+        }
+      });
+    } else {
+      g.title = 'Rewarded ads are not connected yet';
+    }
+  });
   $('rateNow')?.addEventListener('click', () => {
     const url = document.querySelector('meta[name="versor-play-url"]')?.content;
-    $('ratePrompt').style.display = 'none'; window.restoreVersorMenuAfterRate?.();
+    $('ratePrompt').style.display = 'none'; window.VersorAds?.setModalBlockingBanner?.(false); window.restoreVersorMenuAfterRate?.();
     if (url) { const o = window.open(url, '_blank', 'noopener'); if (!o) location.href = url; }
     else { $('rateNow').textContent = 'PLAY STORE COMING SOON'; setTimeout(() => { $('rateNow').textContent = 'RATE ME NOW'; }, 1800); }
   });
@@ -1717,5 +1809,6 @@ canvas.crashSceneBlur{filter:blur(5px) brightness(.58);transition:filter .25s ea
   if (splash) setTimeout(() => { splash.classList.add('is-hidden'); setTimeout(() => splash.remove(), 450); }, 2200);
 })();
 </script>
+<script src="yodo1-mas.js"></script>
 </body>
 </html>

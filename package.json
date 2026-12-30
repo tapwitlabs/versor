@@ -4,17 +4,17 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --check www/yodo1-mas.js && node --test tests/yodo1-mas.test.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "@capacitor-community/admob": "^7.2.0",
     "@capacitor/android": "^7.6.11",
     "@capacitor/cli": "^7.6.11",
-    "@capacitor/core": "^7.6.11"
+    "@capacitor/core": "^7.6.11",
+    "capacitor-yodo1-mas": "file:./plugins/capacitor-yodo1-mas"
   },
   "devDependencies": {
     "@capacitor/assets": "^4.0.0",

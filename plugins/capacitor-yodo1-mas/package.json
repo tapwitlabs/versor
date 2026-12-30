@@ -1,0 +1,21 @@
+{
+  "name": "capacitor-yodo1-mas",
+  "version": "1.0.0",
+  "description": "Local Capacitor 7 Android bridge for Yodo1 MAS SDK 4.18.2",
+  "main": "dist/plugin.js",
+  "types": "src/definitions.ts",
+  "files": [
+    "android/",
+    "src/",
+    "dist/"
+  ],
+  "capacitor": {
+    "android": {
+      "src": "android"
+    }
+  },
+  "peerDependencies": {
+    "@capacitor/core": "^7.0.0"
+  },
+  "license": "ISC"
+}

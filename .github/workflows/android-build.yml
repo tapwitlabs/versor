@@ -5,6 +5,9 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -20,7 +23,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -31,24 +34,38 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Run ad logic tests and syntax checks
+        run: |
+          node --check www/yodo1-mas.js
+          node --test tests/yodo1-mas.test.js
+
       - name: Add Android platform
         run: npx cap add android
 
       - name: Generate Versor launcher icons
         run: npx capacitor-assets generate --android --iconBackgroundColor '#061A33'
 
-      - name: Configure AdMob App ID
-        run: |
-          mkdir -p android/app/src/main/res/values
-          cat > android/app/src/main/res/values/admob.xml <<'EOF'
-          <resources>
-              <string name="admob_app_id">ca-app-pub-6712734803013996~4636816096</string>
-          </resources>
-          EOF
-          sed -i '/<application/a\        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="@string/admob_app_id" />' android/app/src/main/AndroidManifest.xml
+      - name: Configure Android project for Yodo1 MAS
+        run: python3 scripts/configure-android.py
 
       - name: Sync Capacitor
         run: npx cap sync android
+
+      - name: Verify Capacitor plugin registration
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          plugins_file = Path("android/app/src/main/assets/capacitor.plugins.json")
+          plugins = json.loads(plugins_file.read_text(encoding="utf-8"))
+          names = [p.get("pkg") for p in plugins]
+          classes = [p.get("classpath") for p in plugins]
+          print("Registered Capacitor plugins:", plugins)
+          assert "capacitor-yodo1-mas" in names, f"capacitor-yodo1-mas missing from {names}"
+          assert "com.tapwitlabs.versor.yodo1mas.Yodo1MasPlugin" in classes, f"Yodo1MasPlugin missing from {classes}"
+          assert "@capacitor-community/admob" not in names, "Conflicting @capacitor-community/admob plugin still registered!"
+          print("[ok] Verified Yodo1MasPlugin registration and no conflicting AdMob plugin.")
+          PY
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -57,7 +74,14 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Check resolved ad dependencies
+        run: |
+          cd android
+          ./gradlew :app:dependencies --configuration debugRuntimeClasspath --no-daemon \
+            | grep -E "com\.yodo1\.mas:|com\.google\.android\.gms:play-services-ads:|com\.google\.android\.ump:" \
+            | sort -u | head -n 40
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
